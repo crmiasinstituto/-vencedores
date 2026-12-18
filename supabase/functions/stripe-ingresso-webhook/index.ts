@@ -10,7 +10,8 @@
 //   checkout.session.expired
 //   charge.refunded
 //
-// Secrets: STRIPE_EU_WEBHOOK_SECRET (o "Signing secret" whsec_... desse endpoint).
+// Signing secret (whsec_... desse endpoint): cadastrado na tela /admin/ingressos
+// (tabela ingresso_stripe_config) ou, na falta, no secret STRIPE_EU_WEBHOOK_SECRET.
 // verify_jwt = false em supabase/config.toml: quem chama é o Stripe, sem JWT do Supabase.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -48,9 +49,13 @@ const ok = (body: unknown = { received: true }) =>
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("Método não permitido", { status: 405 });
 
-  const secret = Deno.env.get("STRIPE_EU_WEBHOOK_SECRET");
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+  // Signing secret cadastrado na tela /admin/ingressos; senão, o secret do Supabase.
+  const { data: cfg } = await supabase.from("ingresso_stripe_config").select("webhook_secret").eq("id", 1).maybeSingle();
+  const secret = cfg?.webhook_secret || Deno.env.get("STRIPE_EU_WEBHOOK_SECRET");
   if (!secret) {
-    console.error("[ingresso-webhook] STRIPE_EU_WEBHOOK_SECRET não configurado");
+    console.error("[ingresso-webhook] signing secret não configurado");
     return new Response("Webhook não configurado", { status: 500 });
   }
 
@@ -62,8 +67,6 @@ Deno.serve(async (req) => {
   const event = JSON.parse(payload);
   const obj = event.data?.object ?? {};
   console.log(`[ingresso-webhook] ${event.type} ${event.id}`);
-
-  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
   try {
     switch (event.type) {

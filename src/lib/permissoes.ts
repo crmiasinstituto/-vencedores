@@ -18,6 +18,11 @@ export interface AreaAdmin {
   url: string;
   /** Nome do ícone em lucide-react. Resolvido no componente pra este arquivo não importar JSX. */
   icon: string;
+  /**
+   * Url do item de menu do qual esta área é uma aba. Ela continua sendo uma permissão própria
+   * (checkbox na tela de colaboradores), mas não ganha item no menu: entra pelo item-pai.
+   */
+  abaDe?: string;
 }
 
 export interface GrupoAreas {
@@ -34,10 +39,10 @@ export const AREAS_ADMIN: GrupoAreas[] = [
       { title: 'CRM de Vendas', url: '/admin/crm', icon: 'Kanban' },
       { title: 'Central 360', url: '/admin/clientes', icon: 'Users' },
       { title: 'Vendas', url: '/admin/vendas', icon: 'ShoppingCart' },
-      { title: 'Vendas — Formações', url: '/admin/vendas-formacoes', icon: 'DollarSign' },
+      { title: 'Vendas › Formações', url: '/admin/vendas-formacoes', icon: 'DollarSign', abaDe: '/admin/vendas' },
+      { title: 'Vendas › Ingressos (Stripe)', url: '/admin/ingressos', icon: 'Ticket', abaDe: '/admin/vendas' },
       { title: 'Funil', url: '/admin/funil', icon: 'TrendingDown' },
       { title: 'Financeiro', url: '/admin/recebimentos', icon: 'DollarSign' },
-      { title: 'Ingressos (Stripe)', url: '/admin/ingressos', icon: 'Ticket' },
       { title: 'WhatsApp', url: '/admin/whatsapp', icon: 'MessageSquare' },
       { title: 'Ligacoes', url: '/admin/ligacoes', icon: 'Phone' },
       { title: 'Grupos WA', url: '/admin/grupos', icon: 'Users' },

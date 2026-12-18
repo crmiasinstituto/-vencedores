@@ -30,10 +30,9 @@ const AdminFunil = lazy(() => import("./pages/AdminFunil"));
 const AdminEquipe = lazy(() => import("./pages/AdminEquipe"));
 const AdminGrupos = lazy(() => import("./pages/AdminGrupos"));
 const AdminClientes360 = lazy(() => import("./pages/AdminClientes360"));
-const SalesDashboard = lazy(() => import("./pages/SalesDashboard"));
 const AdminRecebimentos = lazy(() => import("./pages/AdminRecebimentos"));
 const AdminFinanceiro = lazy(() => import("./pages/AdminFinanceiro"));
-const AdminIngressos = lazy(() => import("./pages/AdminIngressos"));
+const AdminVendasHub = lazy(() => import("./pages/AdminVendasHub"));
 const AdminWhatsApp = lazy(() => import("./pages/AdminWhatsApp"));
 const WhatsAppContabilizacao = lazy(() => import("./pages/WhatsAppContabilizacao"));
 const AdminCallMetrics = lazy(() => import("./pages/AdminCallMetrics"));
@@ -48,7 +47,6 @@ const AdminPlaybooks = lazy(() => import("./pages/AdminPlaybooks"));
 const AdminAgentes = lazy(() => import("./pages/AdminAgentes"));
 const AdminConfiguracoes = lazy(() => import("./pages/AdminConfiguracoes"));
 const AdminCredenciais = lazy(() => import("./pages/AdminCredenciais"));
-const AdminVendasFormacao = lazy(() => import("./pages/AdminVendasFormacao"));
 const AdminImportarKirvano = lazy(() => import("./pages/AdminImportarKirvano"));
 const AdminRecrutamento = lazy(() => import("./pages/AdminRecrutamento"));
 const AdminMembros = lazy(() => import("./pages/AdminMembros"));
@@ -168,11 +166,11 @@ const App = () => {
                 <Route path="/admin" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
                 <Route path="/admin/crm" element={<AdminLayout><AdminCRM /></AdminLayout>} />
                 <Route path="/admin/clientes" element={<AdminLayout><AdminClientes360 /></AdminLayout>} />
-                <Route path="/admin/vendas" element={<AdminLayout><SalesDashboard /></AdminLayout>} />
-                <Route path="/admin/vendas-formacoes" element={<AdminLayout><AdminVendasFormacao /></AdminLayout>} />
+                <Route path="/admin/vendas" element={<AdminLayout><AdminVendasHub /></AdminLayout>} />
+                <Route path="/admin/vendas-formacoes" element={<AdminLayout><AdminVendasHub /></AdminLayout>} />
                 <Route path="/admin/recebimentos" element={<AdminLayout><AdminRecebimentos /></AdminLayout>} />
                 <Route path="/admin/financeiro" element={<AdminLayout><AdminFinanceiro /></AdminLayout>} />
-                <Route path="/admin/ingressos" element={<AdminLayout><AdminIngressos /></AdminLayout>} />
+                <Route path="/admin/ingressos" element={<AdminLayout><AdminVendasHub /></AdminLayout>} />
                 <Route path="/admin/whatsapp" element={<AdminLayout><AdminWhatsApp /></AdminLayout>} />
                 <Route path="/admin/whatsapp/contabilizacao" element={<AdminLayout><WhatsAppContabilizacao /></AdminLayout>} />
                 <Route path="/admin/ligacoes" element={<AdminLayout><AdminCallMetrics /></AdminLayout>} />

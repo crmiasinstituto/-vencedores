@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import logo from '@/assets/mais-que-vencedores-logo.svg';
-import { AREAS_ADMIN, podeVer } from '@/lib/permissoes';
+import { AREAS_ADMIN, TODAS_AS_AREAS, podeVer } from '@/lib/permissoes';
 import { usePermissoesAdmin } from '@/hooks/usePermissoesAdmin';
 
 interface AdminSidebarProps {
@@ -42,17 +42,31 @@ export function AdminSidebar({ onSignOut }: AdminSidebarProps) {
   // "Visão Geral" aceso o tempo todo enquanto se navega pelos filhos dela.
   const exatas = ['/admin', '/admin/maisvencedores'];
 
+  // Áreas que são abas de outro item (ex.: Vendas › Formações) acendem o item-pai.
+  const abasDe = (url: string) => TODAS_AS_AREAS.filter((a) => a.abaDe === url).map((a) => a.url);
+
   const isActive = (url: string) => {
     if (exatas.includes(url)) return location.pathname === url;
-    return location.pathname.startsWith(url);
+    return [url, ...abasDe(url)].some((u) => location.pathname.startsWith(u));
   };
 
   // Enquanto as permissões carregam não mostramos menu nenhum: exibir tudo e depois esconder
   // faria piscar áreas que o colaborador não pode ver.
+  // Abas não viram item: o item-pai aparece se o colaborador vê ele ou qualquer aba dele, e
+  // leva para a primeira que ele pode ver.
   const grupos = carregando
     ? []
     : AREAS_ADMIN
-        .map((g) => ({ ...g, itens: g.itens.filter((i) => podeVer(permissoes, i.url)) }))
+        .map((g) => ({
+          ...g,
+          itens: g.itens
+            .filter((i) => !i.abaDe)
+            .map((i) => {
+              const destino = [i.url, ...abasDe(i.url)].find((u) => podeVer(permissoes, u));
+              return destino ? { ...i, destino } : null;
+            })
+            .filter((i): i is NonNullable<typeof i> => i !== null),
+        }))
         .filter((g) => g.itens.length > 0);
 
   return (
@@ -84,7 +98,7 @@ export function AdminSidebar({ onSignOut }: AdminSidebarProps) {
                 {grupo.itens.map((item) => (
                   <SidebarMenuItem key={item.url}>
                     <SidebarMenuButton
-                      onClick={() => navigate(item.url)}
+                      onClick={() => navigate(item.destino)}
                       isActive={isActive(item.url)}
                       tooltip={item.title}
                       className={grupo.grupo === 'Em breve' ? 'transition-colors opacity-70' : 'transition-colors'}

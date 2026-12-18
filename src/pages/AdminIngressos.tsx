@@ -23,7 +23,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Copy, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Send, Ticket } from 'lucide-react';
+import { Copy, ExternalLink, KeyRound, Loader2, Pencil, Plus, RefreshCw, Send, Ticket } from 'lucide-react';
 import { toast } from 'sonner';
 
 // Tabelas novas ainda não estão nos tipos gerados do Supabase.
@@ -106,6 +106,141 @@ function isoParaLocal(iso: string | null) {
   const d = new Date(iso);
   const off = d.getTimezoneOffset();
   return new Date(d.getTime() - off * 60000).toISOString().slice(0, 16);
+}
+
+interface StatusStripe {
+  chave: { final: string; modo: 'live' | 'test'; origem: 'tela' | 'supabase' } | null;
+  webhook: { final: string; origem: 'tela' | 'supabase' } | null;
+  conta: { id: string; nome: string | null; pais: string | null; moeda: string | null } | null;
+  atualizado_em: string | null;
+  webhook_url: string;
+}
+
+/** Lê o corpo de erro de uma edge function chamada via supabase.functions.invoke. */
+async function erroDaFunction(data: unknown, error: unknown, padrao: string): Promise<string> {
+  let msg = (data as { error?: string } | null)?.error;
+  try {
+    msg = msg ?? (await (error as { context?: Response })?.context?.json())?.error;
+  } catch { /* corpo não-JSON */ }
+  return msg ?? padrao;
+}
+
+/**
+ * Chaves da conta Stripe em euro. A chave nunca volta para o navegador: a function devolve
+ * só o final dela, o modo (real/teste) e o nome da conta, conferidos no próprio Stripe.
+ */
+function ConexaoStripe() {
+  const [status, setStatus] = useState<StatusStripe | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [editando, setEditando] = useState(false);
+  const [form, setForm] = useState({ secret_key: '', webhook_secret: '' });
+  const [salvando, setSalvando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    const { data, error } = await supabase.functions.invoke('stripe-ingresso-checkout', { body: { acao: 'config_status' } });
+    setCarregando(false);
+    if (error || !data) return toast.error(await erroDaFunction(data, error, 'Erro ao ler a configuração do Stripe'));
+    setStatus(data as StatusStripe);
+    if (!(data as StatusStripe).chave || !(data as StatusStripe).webhook) setEditando(true);
+  }, []);
+
+  useEffect(() => { carregar(); }, [carregar]);
+
+  const salvar = async () => {
+    const body: Record<string, string> = { acao: 'config_salvar' };
+    if (form.secret_key.trim()) body.secret_key = form.secret_key.trim();
+    if (form.webhook_secret.trim()) body.webhook_secret = form.webhook_secret.trim();
+    if (!body.secret_key && !body.webhook_secret) return toast.error('Cole pelo menos uma das chaves.');
+    setSalvando(true);
+    const { data, error } = await supabase.functions.invoke('stripe-ingresso-checkout', { body });
+    setSalvando(false);
+    if (error || !data?.ok) return toast.error(await erroDaFunction(data, error, 'Erro ao salvar'));
+    setStatus(data as StatusStripe);
+    setForm({ secret_key: '', webhook_secret: '' });
+    setEditando(false);
+    toast.success('Chaves do Stripe salvas');
+  };
+
+  const pronto = !!status?.chave && !!status?.webhook;
+
+  return (
+    <Card className={pronto ? '' : 'border-amber-500/50'}>
+      <CardHeader className="flex flex-row items-start justify-between space-y-0">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <KeyRound className="h-5 w-5" /> Conexão com o Stripe
+            {carregando ? <Loader2 className="h-4 w-4 animate-spin" /> : pronto
+              ? <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/15 text-emerald-600">Conectado</Badge>
+              : <Badge variant="outline" className="border-amber-500/30 bg-amber-500/15 text-amber-600">Falta configurar</Badge>}
+          </CardTitle>
+          <CardDescription>Conta Stripe que recebe em euro. As chaves ficam guardadas no servidor e não aparecem de novo aqui.</CardDescription>
+        </div>
+        {!editando && !carregando && <Button variant="outline" size="sm" onClick={() => setEditando(true)}>Trocar chaves</Button>}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {status && (
+          <div className="grid gap-3 text-sm md:grid-cols-3">
+            <div>
+              <p className="text-muted-foreground">Chave secreta</p>
+              {status.chave ? (
+                <p className="font-medium">
+                  {status.chave.final}{' '}
+                  {status.chave.modo === 'live'
+                    ? <Badge variant="outline" className="ml-1">Modo real</Badge>
+                    : <Badge variant="secondary" className="ml-1">Modo teste</Badge>}
+                </p>
+              ) : <p className="font-medium text-amber-600">Não cadastrada</p>}
+            </div>
+            <div>
+              <p className="text-muted-foreground">Signing secret do webhook</p>
+              <p className="font-medium">{status.webhook ? status.webhook.final : <span className="text-amber-600">Não cadastrado</span>}</p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Conta</p>
+              <p className="font-medium">
+                {status.conta ? `${status.conta.nome ?? status.conta.id}${status.conta.pais ? ` · ${status.conta.pais}` : ''}${status.conta.moeda ? ` · ${status.conta.moeda.toUpperCase()}` : ''}` : '—'}
+              </p>
+            </div>
+            <div className="md:col-span-3">
+              <p className="text-muted-foreground">Endereço do webhook (cadastre no Stripe)</p>
+              <div className="flex items-center gap-2">
+                <code className="break-all rounded bg-muted px-2 py-1 text-xs">{status.webhook_url}</code>
+                <Button size="sm" variant="ghost" onClick={() => { navigator.clipboard.writeText(status.webhook_url); toast.success('Copiado'); }}>
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {editando && (
+          <div className="space-y-3 rounded-md border p-3">
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Chave secreta (sk_live_… ou sk_test_…)</Label>
+                <Input type="password" autoComplete="off" value={form.secret_key} onChange={(e) => setForm((f) => ({ ...f, secret_key: e.target.value }))}
+                  placeholder={status?.chave ? `Atual: ${status.chave.final} (deixe vazio para manter)` : 'sk_live_...'} />
+                <p className="text-xs text-muted-foreground">Stripe → Developers → API keys → Secret key.</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Signing secret do webhook (whsec_…)</Label>
+                <Input type="password" autoComplete="off" value={form.webhook_secret} onChange={(e) => setForm((f) => ({ ...f, webhook_secret: e.target.value }))}
+                  placeholder={status?.webhook ? `Atual: ${status.webhook.final} (deixe vazio para manter)` : 'whsec_...'} />
+                <p className="text-xs text-muted-foreground">Stripe → Webhooks → seu destino → Signing secret.</p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              {pronto && <Button variant="ghost" onClick={() => { setEditando(false); setForm({ secret_key: '', webhook_secret: '' }); }}>Cancelar</Button>}
+              <Button onClick={salvar} disabled={salvando}>
+                {salvando && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Salvar e conferir no Stripe
+              </Button>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 const EVENTO_VAZIO: Omit<Evento, 'id'> = {
@@ -285,12 +420,7 @@ export default function AdminIngressos() {
     setGerando(false);
 
     if (error || !data?.url) {
-      // A function devolve { error } com status != 2xx; o SDK guarda o corpo em error.context.
-      let msg = data?.error as string | undefined;
-      try {
-        msg = msg ?? (await (error as { context?: Response })?.context?.json())?.error;
-      } catch { /* corpo não-JSON */ }
-      return toast.error(msg ?? 'Erro ao gerar cobrança');
+      return toast.error(await erroDaFunction(data, error, 'Erro ao gerar cobrança'));
     }
 
     setLinkGerado({
@@ -345,6 +475,8 @@ export default function AdminIngressos() {
           <Button variant="outline" onClick={comecarNovoEvento}><Plus className="mr-1 h-4 w-4" /> Novo evento</Button>
         </div>
       </div>
+
+      <ConexaoStripe />
 
       {/* Evento */}
       <Card>

@@ -10,8 +10,10 @@
 // Cada chamada cria um ingresso_pedidos 'pendente' e um lead no quadro "Ingressos (Stripe)"
 // do CRM, coluna "Checkout iniciado". O stripe-ingresso-webhook marca como pago depois.
 //
-// Secrets: STRIPE_EU_SECRET_KEY (obrigatório), PUBLIC_SITE_URL (opcional,
-// padrão https://iasinstituto.com.br).
+// Chave do Stripe: cadastrada na tela /admin/ingressos (tabela ingresso_stripe_config, só
+// service role lê). Se não houver, usa o secret STRIPE_EU_SECRET_KEY do Supabase.
+// Também atende { acao: "config_status" | "config_salvar" } para essa tela (só admin).
+// PUBLIC_SITE_URL (opcional, padrão https://iasinstituto.com.br).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -51,10 +53,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors(req) });
   if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
 
-  const stripeKey = Deno.env.get("STRIPE_EU_SECRET_KEY");
-  if (!stripeKey) return json({ error: "Stripe não configurado (STRIPE_EU_SECRET_KEY)." }, 500);
   const siteUrl = (Deno.env.get("PUBLIC_SITE_URL") ?? "https://iasinstituto.com.br").replace(/\/$/, "");
-
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
   let body: Record<string, unknown>;
@@ -62,6 +61,19 @@ Deno.serve(async (req) => {
     body = await req.json();
   } catch {
     return json({ error: "JSON inválido" }, 400);
+  }
+
+  // --- Configuração das chaves (tela /admin/ingressos), só admin ----------------------
+  if (body.acao === "config_status" || body.acao === "config_salvar") {
+    const adminId = await adminDaRequisicao(req);
+    if (!adminId) return json({ error: "Só administradores podem ver ou alterar as chaves do Stripe." }, 403);
+    if (body.acao === "config_status") return json(await statusConfig(supabase));
+    return await salvarConfig(supabase, adminId, body, json);
+  }
+
+  const stripeKey = await chaveSecreta(supabase);
+  if (!stripeKey) {
+    return json({ error: "Stripe não configurado. Cadastre a chave secreta em /admin/ingressos." }, 500);
   }
 
   const tipoId = String(body.tipo_id ?? "");
@@ -84,17 +96,11 @@ Deno.serve(async (req) => {
 
   // --- Admin? Só admin pode alterar o valor. ------------------------------------------
   let adminUserId: string | null = null;
-  const authHeader = req.headers.get("authorization") ?? "";
   if (valorCustom !== undefined && valorCustom !== null) {
-    const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
-      global: { headers: { Authorization: authHeader } },
-    });
-    const { data: userData } = await userClient.auth.getUser();
-    const { data: isAdmin } = await userClient.rpc("is_admin");
-    if (!userData?.user || isAdmin !== true) {
+    adminUserId = await adminDaRequisicao(req);
+    if (!adminUserId) {
       return json({ error: "Só administradores podem alterar o valor da cobrança." }, 403);
     }
-    adminUserId = userData.user.id;
   }
 
   // --- Ingresso e evento -----------------------------------------------------------------
@@ -269,4 +275,90 @@ async function registraLeadNoCrm(supabase: any, d: {
     metadata: { source: "stripe_ingresso", evento: d.evento, origem: d.origem },
   });
   return lead.id;
+}
+
+// --- Admin e chaves do Stripe -------------------------------------------------------------
+
+/** id do usuário se a requisição vier de um admin logado (is_admin() com o JWT dele). */
+async function adminDaRequisicao(req: Request): Promise<string | null> {
+  const authHeader = req.headers.get("authorization") ?? "";
+  if (!authHeader.toLowerCase().startsWith("bearer ")) return null;
+  const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: userData } = await userClient.auth.getUser();
+  if (!userData?.user) return null;
+  const { data: isAdmin } = await userClient.rpc("is_admin");
+  return isAdmin === true ? userData.user.id : null;
+}
+
+/** Chave salva pela tela; se não houver, o secret STRIPE_EU_SECRET_KEY do Supabase. */
+// deno-lint-ignore no-explicit-any
+async function chaveSecreta(supabase: any): Promise<string | null> {
+  const { data } = await supabase.from("ingresso_stripe_config").select("secret_key").eq("id", 1).maybeSingle();
+  return data?.secret_key || Deno.env.get("STRIPE_EU_SECRET_KEY") || null;
+}
+
+const final4 = (s: string | null | undefined) => (s ? `…${s.slice(-4)}` : null);
+
+// deno-lint-ignore no-explicit-any
+async function statusConfig(supabase: any) {
+  const { data: cfg } = await supabase.from("ingresso_stripe_config").select("*").eq("id", 1).maybeSingle();
+  const envKey = Deno.env.get("STRIPE_EU_SECRET_KEY") || null;
+  const envWh = Deno.env.get("STRIPE_EU_WEBHOOK_SECRET") || null;
+  const key = cfg?.secret_key || envKey;
+  const wh = cfg?.webhook_secret || envWh;
+  return {
+    chave: key
+      ? { final: final4(key), modo: key.includes("_test_") ? "test" : "live", origem: cfg?.secret_key ? "tela" : "supabase" }
+      : null,
+    webhook: wh ? { final: final4(wh), origem: cfg?.webhook_secret ? "tela" : "supabase" } : null,
+    conta: cfg?.conta_id
+      ? { id: cfg.conta_id, nome: cfg.conta_nome, pais: cfg.conta_pais, moeda: cfg.conta_moeda }
+      : null,
+    atualizado_em: cfg?.updated_at ?? null,
+    webhook_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/stripe-ingresso-webhook`,
+  };
+}
+
+// deno-lint-ignore no-explicit-any
+async function salvarConfig(supabase: any, adminId: string, body: Record<string, unknown>, json: (b: unknown, s?: number) => Response) {
+  const novaChave = typeof body.secret_key === "string" ? body.secret_key.trim() : "";
+  const novoWebhook = typeof body.webhook_secret === "string" ? body.webhook_secret.trim() : "";
+  if (!novaChave && !novoWebhook) return json({ error: "Informe a chave secreta e/ou o signing secret." }, 400);
+
+  // deno-lint-ignore no-explicit-any
+  const payload: Record<string, any> = { id: 1, atualizado_por: adminId, updated_at: new Date().toISOString() };
+
+  if (novaChave) {
+    if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(novaChave)) {
+      return json({ error: "Chave secreta inválida. Ela começa com sk_live_ (ou sk_test_ para testes)." }, 400);
+    }
+    // Confere a chave no próprio Stripe e guarda o nome/país da conta para mostrar na tela.
+    const res = await fetch("https://api.stripe.com/v1/account", { headers: { Authorization: `Bearer ${novaChave}` } });
+    const conta = await res.json();
+    if (!res.ok) {
+      return json({ error: `O Stripe recusou a chave: ${conta?.error?.message ?? res.status}` }, 400);
+    }
+    payload.secret_key = novaChave;
+    payload.modo = novaChave.includes("_test_") ? "test" : "live";
+    payload.conta_id = conta.id ?? null;
+    payload.conta_nome = conta.settings?.dashboard?.display_name ?? conta.business_profile?.name ?? null;
+    payload.conta_pais = conta.country ?? null;
+    payload.conta_moeda = conta.default_currency ?? null;
+  }
+
+  if (novoWebhook) {
+    if (!/^whsec_[A-Za-z0-9+/=]+$/.test(novoWebhook)) {
+      return json({ error: "Signing secret inválido. Ele começa com whsec_." }, 400);
+    }
+    payload.webhook_secret = novoWebhook;
+  }
+
+  const { error } = await supabase.from("ingresso_stripe_config").upsert(payload, { onConflict: "id" });
+  if (error) {
+    console.error("[ingresso] erro salvando config:", error);
+    return json({ error: "Não foi possível salvar." }, 500);
+  }
+  return json({ ok: true, ...(await statusConfig(supabase)) });
 }
