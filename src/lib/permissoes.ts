@@ -37,6 +37,7 @@ export const AREAS_ADMIN: GrupoAreas[] = [
       { title: 'Vendas — Formações', url: '/admin/vendas-formacoes', icon: 'DollarSign' },
       { title: 'Funil', url: '/admin/funil', icon: 'TrendingDown' },
       { title: 'Financeiro', url: '/admin/recebimentos', icon: 'DollarSign' },
+      { title: 'Ingressos (Stripe)', url: '/admin/ingressos', icon: 'Ticket' },
       { title: 'WhatsApp', url: '/admin/whatsapp', icon: 'MessageSquare' },
       { title: 'Ligacoes', url: '/admin/ligacoes', icon: 'Phone' },
       { title: 'Grupos WA', url: '/admin/grupos', icon: 'Users' },

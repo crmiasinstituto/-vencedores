@@ -16,6 +16,7 @@ const TermosDeUso = lazy(() => import("./pages/TermosDeUso"));
 const PoliticaPrivacidade = lazy(() => import("./pages/PoliticaPrivacidade"));
 const CollectiveEventLanding = lazy(() => import("./pages/CollectiveEventLanding"));
 const EventSelfRegister = lazy(() => import("./pages/EventSelfRegister"));
+const EntradasEvento = lazy(() => import("./pages/EntradasEvento"));
 const EventPublicEntry = lazy(() => import("./pages/EventPublicEntry"));
 const WaGroupRedirect = lazy(() => import("./pages/WaGroupRedirect"));
 const InterviewForm = lazy(() => import("./pages/InterviewForm"));
@@ -32,6 +33,7 @@ const AdminClientes360 = lazy(() => import("./pages/AdminClientes360"));
 const SalesDashboard = lazy(() => import("./pages/SalesDashboard"));
 const AdminRecebimentos = lazy(() => import("./pages/AdminRecebimentos"));
 const AdminFinanceiro = lazy(() => import("./pages/AdminFinanceiro"));
+const AdminIngressos = lazy(() => import("./pages/AdminIngressos"));
 const AdminWhatsApp = lazy(() => import("./pages/AdminWhatsApp"));
 const WhatsAppContabilizacao = lazy(() => import("./pages/WhatsAppContabilizacao"));
 const AdminCallMetrics = lazy(() => import("./pages/AdminCallMetrics"));
@@ -142,6 +144,8 @@ const App = () => {
                 <Route path="/r/:token" element={<CollectiveEventLanding />} />
                 {/* Auto-cadastro publico de inscritos (QR do evento no credenciamento) */}
                 <Route path="/inscricao/:token" element={<EventSelfRegister />} />
+                {/* Venda pública de ingressos pagos pelo Stripe (em euro) */}
+                <Route path="/entradas/:slug" element={<EntradasEvento />} />
                 {/* Link do evento postado nos grupos: identifica/captura lead + presenca */}
                 <Route path="/evento/:token" element={<EventPublicEntry />} />
                 {/* Redirect pra grupo WhatsApp (Meta bloqueia chat.whatsapp.com em botões) */}
@@ -168,6 +172,7 @@ const App = () => {
                 <Route path="/admin/vendas-formacoes" element={<AdminLayout><AdminVendasFormacao /></AdminLayout>} />
                 <Route path="/admin/recebimentos" element={<AdminLayout><AdminRecebimentos /></AdminLayout>} />
                 <Route path="/admin/financeiro" element={<AdminLayout><AdminFinanceiro /></AdminLayout>} />
+                <Route path="/admin/ingressos" element={<AdminLayout><AdminIngressos /></AdminLayout>} />
                 <Route path="/admin/whatsapp" element={<AdminLayout><AdminWhatsApp /></AdminLayout>} />
                 <Route path="/admin/whatsapp/contabilizacao" element={<AdminLayout><WhatsAppContabilizacao /></AdminLayout>} />
                 <Route path="/admin/ligacoes" element={<AdminLayout><AdminCallMetrics /></AdminLayout>} />

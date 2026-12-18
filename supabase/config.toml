@@ -183,3 +183,11 @@ verify_jwt = true
 
 [functions.meet-cs-agent]
 verify_jwt = true
+
+# Chamado pelo Stripe (sem JWT do Supabase); a autenticidade vem da assinatura stripe-signature.
+[functions.stripe-ingresso-webhook]
+verify_jwt = false
+
+# Chamado pela página pública /entradas/:slug (visitante sem login) e pelo admin.
+[functions.stripe-ingresso-checkout]
+verify_jwt = false
