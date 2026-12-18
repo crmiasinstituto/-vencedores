@@ -115,7 +115,22 @@ async function enviarTeste(cfg: EmailConfig, para: string, html: string, assunto
     headers: { "Authorization": `Bearer ${cfg.resend_api_key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from: `${fName} <${fEmail}>`, to: [para], subject: assunto, html, reply_to: replyTo }),
   });
-  if (!res.ok) throw new Error(`Resend: ${await res.text()}`);
+  if (!res.ok) throw new Error(explicaErroResend(res.status, await res.text()));
+}
+
+// O corpo cru do Resend na tela não ajuda ninguém: em 15/09 o teste devolvia
+// {"statusCode":429,...,"name":"monthly_quota_exceeded"} e a leitura óbvia era "o botão de
+// teste está quebrado", quando o que tinha acabado era a cota do mês.
+function explicaErroResend(status: number, corpo: string): string {
+  if (corpo.includes("monthly_quota_exceeded")) {
+    return "A cota mensal de e-mails do Resend acabou — nenhum e-mail sai (nem teste, nem campanha) " +
+      "até o plano ser aumentado ou o ciclo virar.";
+  }
+  if (status === 403 && corpo.includes("domain")) {
+    return "O domínio do remetente não está verificado no Resend.";
+  }
+  if (status === 401 || status === 403) return "O Resend recusou a chave de API (401/403).";
+  return `Resend ${status}: ${corpo.slice(0, 300)}`;
 }
 
 Deno.serve(async (req: Request) => {
@@ -212,8 +227,17 @@ Deno.serve(async (req: Request) => {
     // e-mail", e o PostgREST corta a resposta em 1000 linhas — a campanha de
     // 25/08 mostrava "110/1000" tendo 17.212 na fila, e os outros 16 mil nunca
     // entrariam no alcance por mais que a função rodasse de novo.
-    const { data: prog0 } = await supabase.rpc("email_campanha_progresso", { p_campaign_id: campaign_id });
-    const inicial = (Array.isArray(prog0) ? prog0[0] : prog0) || {};
+    const { data: prog0, error: errProg0 } = await supabase.rpc("email_campanha_progresso", {
+      p_campaign_id: campaign_id,
+    });
+    // Em 13/09 a campanha 03 foi marcada "concluída" com 7.259 pessoas ainda na fila: a
+    // leitura do progresso falhou, o objeto vazio virou "0 na fila" e o código concluiu a
+    // campanha (zerando total_recipients, que é o "0 enviados" que aparecia na tela).
+    // Não saber quanto falta NUNCA pode ser lido como "não falta ninguém".
+    const inicial = Array.isArray(prog0) ? prog0[0] : prog0;
+    if (errProg0 || !inicial) {
+      throw new Error(`não consegui ler o progresso da campanha: ${errProg0?.message ?? "resposta vazia"}`);
+    }
     const naFila = Number(inicial.pendentes || 0) + Number(inicial.processando || 0);
     if (naFila === 0) {
       await supabase
@@ -248,6 +272,7 @@ Deno.serve(async (req: Request) => {
       let falhasAqui = 0;
       let seguidos429 = 0;
       let motivoParada = "fila vazia";
+      let pausada: string | null = null;
 
       while (true) {
         if (Date.now() - inicio > LIMITE_MS) {
@@ -339,6 +364,18 @@ Deno.serve(async (req: Request) => {
           if (resposta.status === 429) {
             // Nada saiu: devolve o lote pra fila e espera.
             await supabase.rpc("email_campanha_devolver", { p_send_ids: sendIds });
+
+            // Cota mensal estourada é diferente de rate limit: não passa em dois segundos,
+            // passa quando o plano sobe ou o ciclo vira. Entre 11 e 15/09 a campanha ficou
+            // "Enviando 0/17.267" batendo no Resend a cada 2 min sem ninguém saber por quê.
+            // Aqui ela para e DIZ o motivo na tela.
+            if (erro.includes("monthly_quota_exceeded")) {
+              pausada = "A cota mensal de e-mails do Resend acabou. A campanha continua de onde parou " +
+                "assim que o plano for aumentado ou o ciclo virar — ninguém recebe duas vezes.";
+              motivoParada = "cota mensal do Resend esgotada";
+              break;
+            }
+
             seguidos429++;
             if (seguidos429 >= MAX_429_SEGUIDOS) {
               motivoParada = "rate limit do Resend insistente";
@@ -406,18 +443,27 @@ Deno.serve(async (req: Request) => {
       }
 
       // Fecha só quando não resta ninguém na fila.
-      const { data: progF } = await supabase.rpc("email_campanha_progresso", { p_campaign_id: campaign_id });
-      const pf = (Array.isArray(progF) ? progF[0] : progF) || {};
+      const { data: progF, error: errProgF } = await supabase.rpc("email_campanha_progresso", {
+        p_campaign_id: campaign_id,
+      });
+      const pf = Array.isArray(progF) ? progF[0] : progF;
+      if (errProgF || !pf) {
+        // Mesmo motivo do progresso inicial: sem leitura confiável, deixa a campanha como
+        // está (`sending`) e o cron tenta de novo. Concluir no escuro abandona a fila.
+        console.error(`Campanha ${campaign_id}: progresso ilegível no fechamento, mantida em envio:`, errProgF);
+        return;
+      }
       const restam = Number(pf.pendentes || 0) + Number(pf.processando || 0);
       const total = Number(pf.pendentes || 0) + Number(pf.processando || 0) + Number(pf.enviados || 0) +
         Number(pf.falhas || 0) + Number(pf.pulados || 0);
-      const concluiu = restam === 0;
+      const concluiu = restam === 0 && !pausada;
 
       await supabase
         .from("email_campaigns")
         .update({
-          status: concluiu ? "completed" : "sending",
+          status: concluiu ? "completed" : pausada ? "paused" : "sending",
           ...(concluiu ? { completed_at: new Date().toISOString(), sent_at: new Date().toISOString() } : {}),
+          ...(pausada ? { pause_reason: pausada, paused_at: new Date().toISOString() } : {}),
           sent_count: Number(pf.enviados || 0),
           total_sent: Number(pf.enviados || 0),
           failed_count: Number(pf.falhas || 0),
